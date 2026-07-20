@@ -4,7 +4,6 @@
 
 Адаптация навыка [`x-agent-intelligence`](https://x.com/omarsar0/status/2078573267015885136) от [@omarsar0](https://x.com/omarsar0) под движок Grok — **без платного X API**.
 
-![feed](docs/screenshot.png)
 
 ## Что умеет
 
