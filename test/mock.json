@@ -1,0 +1,31 @@
+{
+  "items": [
+    {
+      "title_ru": "Anthropic выпустила Claude Opus 4.8 с контекстом 1M токенов",
+      "summary_ru": "Новая флагманская модель заметно сильнее в агентных задачах и кодинге; контекст расширен до миллиона токенов.",
+      "source_text": "Anthropic just released Claude Opus 4.8 with a 1M token context window. It shows strong gains on agentic coding and long-horizon tasks.",
+      "url": "https://x.com/AnthropicAI/status/1111111111111111111",
+      "source": "@AnthropicAI",
+      "author": "Anthropic",
+      "category": "model"
+    },
+    {
+      "title_ru": "Новый open-source агентный фреймворк набирает 5k звёзд за сутки",
+      "summary_ru": "Лёгкий фреймворк для оркестрации инструментов у агентов; авторы обещают минимум зависимостей и простой API.",
+      "source_text": "A new open-source agent framework hit 5k stars in 24h. Focus on minimal deps and a tiny tool-orchestration API.",
+      "url": "https://github.com/example/agent-framework",
+      "source": "notable new AI agent framework",
+      "author": "",
+      "category": "tool"
+    },
+    {
+      "title_ru": "Свежая статья: самопроверка снижает галлюцинации агентов на 30%",
+      "summary_ru": "Авторы показывают, что цикл самопроверки перед финальным ответом ощутимо повышает фактическую точность.",
+      "source_text": "New paper: a self-verification loop before the final answer cuts agent hallucinations by ~30% on their benchmark.",
+      "url": "https://arxiv.org/abs/2601.00001",
+      "source": "@_akhaliq",
+      "author": "AK",
+      "category": "paper"
+    }
+  ]
+}

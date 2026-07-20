@@ -1,0 +1,129 @@
+// Прогон: Grok live search → items → merge в накопительный инбокс (дедуп по seen).
+import { readFileSync, writeFileSync } from 'node:fs';
+import { runGrok, parseJsonText } from './grok.mjs';
+import { renderFeed } from './render.mjs';
+import {
+  paths, loadSettings, loadSources, readJson, writeJson,
+  normUrl, idFrom,
+} from './lib.mjs';
+
+const ITEM_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          title_ru: { type: 'string', description: 'Короткий заголовок на русском' },
+          summary_ru: { type: 'string', description: '1-2 фразы на русском: суть и почему важно' },
+          source_text: { type: 'string', description: 'Оригинальный текст поста/аннотации как есть (для проф-перевода по клику)' },
+          url: { type: 'string', description: 'Рабочая ссылка на исходник (пост в X или статья)' },
+          source: { type: 'string', description: 'Аккаунт или тема, откуда взято' },
+          author: { type: 'string' },
+          category: { type: 'string', description: 'Одна из: model, paper, tool, agent, release, other' },
+        },
+        required: ['title_ru', 'summary_ru', 'url'],
+      },
+    },
+  },
+  required: ['items'],
+};
+
+function buildPrompt(sources, settings) {
+  const handles = sources.handles.join(', ') || '(нет)';
+  const topics = sources.topics.map(t => `"${t}"`).join(', ') || '(нет)';
+  return [
+    `Ты — новостной агент. Используя ЖИВОЙ поиск по X (Twitter) и вебу, собери топ-новости по теме: ${settings.topic}.`,
+    ``,
+    `Окно: только материалы за последние ${settings.lookback_hours} часов.`,
+    `Курируемые X-аккаунты (ищи их свежие посты, from:): ${handles}`,
+    `Темы/ключи (ищи по смыслу, автор не важен): ${topics}`,
+    ``,
+    `Верни до ${settings.max_items} самых значимых, НЕдублирующихся новостей.`,
+    `Для КАЖДОЙ новости:`,
+    `- title_ru: короткий заголовок на русском;`,
+    `- summary_ru: 1-2 фразы на русском — суть и почему это важно;`,
+    `- source_text: оригинальный (обычно английский) текст поста или аннотации статьи, дословно, чтобы его можно было потом профессионально перевести;`,
+    `- url: РАБОЧАЯ прямая ссылка на первоисточник (пост в X или статья), не поисковая выдача;`,
+    `- source: аккаунт (@…) или тема, откуда взято;`,
+    `- author, category (model|paper|tool|agent|release|other).`,
+    ``,
+    `Не выдумывай ссылки. Если реальной новости за окно нет — верни меньше items или пустой список. Только JSON по схеме.`,
+  ].join('\n');
+}
+
+export async function runDigest({ mock = null, log = console.log } = {}) {
+  const settings = loadSettings();
+  const sources = loadSources();
+
+  let items;
+  if (mock) {
+    log(`[digest] MOCK: беру ${mock}`);
+    items = JSON.parse(readFileSync(mock, 'utf8')).items;
+  } else {
+    log(`[digest] Grok ищет новости (окно ${settings.lookback_hours}ч, до ${settings.max_items})…`);
+    const { text } = await runGrok(buildPrompt(sources, settings), {
+      model: settings.grok_model, schema: ITEM_SCHEMA, timeoutMs: 600000,
+    });
+    const parsed = parseJsonText(text);
+    items = Array.isArray(parsed) ? parsed : (parsed.items || []);
+  }
+  log(`[digest] получено кандидатов: ${items.length}`);
+
+  // merge в инбокс с дедупом по нормализованному url
+  const inbox = readJson(paths.inbox, { items: [], last_run: null });
+  const seen = readJson(paths.seen, { urls: [] });
+  const seenSet = new Set(seen.urls);
+  const knownIds = new Set(inbox.items.map(i => i.id));
+
+  let added = 0;
+  const stamp = new Date().toISOString();
+  for (const it of items) {
+    const key = normUrl(it.url);
+    if (!key || seenSet.has(key)) continue;
+    seenSet.add(key);
+    const id = idFrom(key);
+    if (knownIds.has(id)) continue;
+    knownIds.add(id);
+    inbox.items.unshift({
+      id,
+      title_ru: it.title_ru || '(без заголовка)',
+      summary_ru: it.summary_ru || '',
+      source_text: it.source_text || '',
+      url: it.url,
+      source: it.source || '',
+      author: it.author || '',
+      category: (it.category || 'other').toLowerCase(),
+      read: false,
+      translation: null,
+      added_stamp: stamp,
+    });
+    added++;
+  }
+
+  inbox.last_run = stamp;
+  seen.urls = [...seenSet].slice(-2000); // не растим бесконечно
+  writeJson(paths.inbox, inbox);
+  writeJson(paths.seen, seen);
+
+  // снимок ленты на диск (для «открыть файл»; основной вход — http://localhost)
+  writeFileSync(paths.feedHtml, renderFeed(inbox, settings), 'utf8');
+
+  const unread = inbox.items.filter(i => !i.read).length;
+  log(`[digest] добавлено новых: ${added}; непрочитано в инбоксе: ${unread}`);
+  return { added, unread, total: inbox.items.length };
+}
+
+// standalone-запуск: node src/digest.mjs [--mock path]
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('digest.mjs')) {
+  const { loadEnv } = await import('./lib.mjs');
+  loadEnv();
+  const mi = process.argv.indexOf('--mock');
+  const mock = mi >= 0 ? process.argv[mi + 1] : null;
+  runDigest({ mock }).then(r => {
+    console.log('[digest] готово:', r);
+  }).catch(e => { console.error('[digest] ошибка:', e.message); process.exit(1); });
+}

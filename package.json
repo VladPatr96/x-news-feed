@@ -1,0 +1,17 @@
+{
+  "name": "x-news-feed",
+  "version": "0.1.0",
+  "description": "Личный AI-новостной инбокс: Grok live search собирает новости с курируемых X-аккаунтов и тем, копит непрочитанное в локальной ленте, проф-перевод по клику через OpenAI-совместимый провайдер (DeepSeek).",
+  "type": "module",
+  "bin": {
+    "x-news-feed": "src/server.mjs"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "digest": "node src/digest.mjs"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.6"
+  }
+}

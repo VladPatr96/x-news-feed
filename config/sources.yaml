@@ -1,0 +1,28 @@
+# ============================================================
+#  Источники ленты. Правь этот файл — код трогать не нужно.
+#  Формат простой: два списка. Кавычки можно ставить или нет.
+#  Строки с # — комментарии.
+#
+#  handles — курируемые X-аккаунты (Grok ищет посты from:этот_аккаунт)
+#  topics  — свободные темы/ключи (Grok ищет по смыслу, автор не важен)
+# ============================================================
+
+handles:
+  - "@omarsar0"        # Elvis Saravia — AI research, DAIR.AI
+  - "@karpathy"        # Andrej Karpathy
+  - "@AnthropicAI"     # Anthropic / Claude
+  - "@OpenAI"          # OpenAI
+  - "@GoogleDeepMind"  # Google DeepMind
+  - "@_akhaliq"        # AK — daily papers
+  - "@swyx"            # latent.space, AI eng
+  - "@simonw"          # Simon Willison — LLM tooling
+  - "@LangChainAI"     # LangChain
+  - "@llama_index"     # LlamaIndex
+
+topics:
+  - "new open-source LLM release"
+  - "Claude Code new feature or update"
+  - "OpenAI Codex / GPT agent update"
+  - "notable new AI agent framework"
+  - "important new AI paper this week"
+  - "AI coding agent benchmark results"
