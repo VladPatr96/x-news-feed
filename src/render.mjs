@@ -1,142 +1,242 @@
-// items из инбокса → самодостаточный HTML ленты.
+// items из инбокса → самодостаточный HTML ленты в газетном стиле (референс @omarsar0).
 import { escapeHtml } from './lib.mjs';
 
+// Категории как у Elvis: ключ → [подпись, цвет]
 const CAT = {
-  model: ['Модель', '#7c5cff'], paper: ['Статья', '#2e9e6b'],
-  tool: ['Инструмент', '#c77d2e'], agent: ['Агент', '#c74b6b'],
-  release: ['Релиз', '#2e7dc7'], other: ['Прочее', '#6b7280'],
+  'coding-agents': ['Coding Agents', '#1a6b4a'],
+  'frameworks': ['Frameworks', '#1a6b4a'],
+  'agent-research': ['Agent Research', '#1a6b4a'],
+  'papers': ['Papers', '#1a6b4a'],
+  'models': ['Models', '#1a6b4a'],
+  'meta': ['Meta', '#1a6b4a'],
+  'other': ['Other', '#1a6b4a'],
 };
+const TAB_ORDER = ['coding-agents', 'frameworks', 'agent-research', 'papers', 'models', 'meta'];
 
-function card(it) {
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const WD = ['ВОСКРЕСЕНЬЕ', 'ПОНЕДЕЛЬНИК', 'ВТОРНИК', 'СРЕДА', 'ЧЕТВЕРГ', 'ПЯТНИЦА', 'СУББОТА'];
+
+function dayKey(it) {
+  const d = it.published || it.added_stamp || '';
+  const m = String(d).match(/^\d{4}-\d{2}-\d{2}/);
+  return m ? m[0] : 'unknown';
+}
+function fmtDate(key, todayKey) {
+  if (key === 'unknown') return { big: 'Без даты', sub: '' };
+  const [y, mo, da] = key.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, mo - 1, da));
+  const big = `${da} ${MONTHS[mo - 1]} ${y}`;
+  const wd = WD[dt.getUTCDay()];
+  const today = key === todayKey;
+  return { big, sub: today ? `${wd} · СЕГОДНЯ` : wd, today };
+}
+
+function tweetUrlOf(it) {
+  return /(?:twitter\.com|x\.com)\/[^/]+\/status\/\d+/i.test(it.url || '') ? it.url : '';
+}
+
+function story(it) {
   const [catLabel, catColor] = CAT[it.category] || CAT.other;
-  const src = [it.author, it.source].filter(Boolean).join(' · ');
-  const tr = it.translation
-    ? `<div class="tr" data-tr><div class="tr-h">Проф-перевод</div>${escapeHtml(it.translation).replace(/\n/g, '<br>')}</div>`
+  const handle = it.handle || (it.source && it.source.startsWith('@') ? it.source : '');
+  const tw = tweetUrlOf(it);
+  const trBlock = it.translation
+    ? `<div class="tr" data-tr><div class="kicker">Проф-перевод</div>${escapeHtml(it.translation).replace(/\n/g, '<br>')}</div>`
     : '';
   return `
-  <article class="card ${it.read ? 'read' : ''}" data-id="${escapeHtml(it.id)}">
-    <div class="meta">
-      <span class="chip" style="--c:${catColor}">${catLabel}</span>
-      ${src ? `<span class="src">${escapeHtml(src)}</span>` : ''}
-      ${it.read ? '<span class="badge-read">прочитано</span>' : ''}
+  <article class="story ${it.read ? 'read' : ''}" data-id="${escapeHtml(it.id)}" data-cat="${escapeHtml(it.category || 'other')}"
+    data-tweet="${escapeHtml(tw)}" data-src="${escapeHtml(it.source_text || '')}">
+    <div class="s-top">
+      <span class="cat" style="--c:${catColor}">${catLabel}</span>
+      ${handle ? `<span class="dot">•</span><span class="handle">${escapeHtml(handle)}</span>` : ''}
+      <a class="openx" href="${escapeHtml(it.url)}" target="_blank" rel="noopener">OPEN ON X ↗</a>
     </div>
-    <h2><a href="${escapeHtml(it.url)}" target="_blank" rel="noopener">${escapeHtml(it.title_ru)}</a></h2>
-    <p class="sum">${escapeHtml(it.summary_ru)}</p>
-    ${tr}
-    <div class="actions">
-      <a class="btn" href="${escapeHtml(it.url)}" target="_blank" rel="noopener">↗ Источник</a>
-      <button class="btn" data-act="translate">🌐 Проф-перевод</button>
-      <button class="btn" data-act="read">${it.read ? '↺ В непрочитанное' : '✓ Прочитано'}</button>
+    <h2 class="s-title"><a href="${escapeHtml(it.url)}" target="_blank" rel="noopener">${escapeHtml(it.title_ru)}</a></h2>
+    <p class="s-why"><b>Почему важно:</b> ${escapeHtml(it.summary_ru)}</p>
+    ${trBlock}
+    <div class="s-media" data-media hidden></div>
+    <div class="s-actions">
+      ${(tw || it.source_text) ? '<button class="link-btn" data-act="tweet">SHOW TWEET &amp; MEDIA</button>' : ''}
+      <button class="link-btn" data-act="translate">🌐 Проф-перевод</button>
+      <button class="link-btn" data-act="read">${it.read ? '↺ В непрочитанное' : '✓ Прочитано'}</button>
     </div>
   </article>`;
+}
+
+function dayGroup(key, items, todayKey) {
+  const { big, sub } = fmtDate(key, todayKey);
+  const n = items.length;
+  const word = n % 10 === 1 && n % 100 !== 11 ? 'новость' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'новости' : 'новостей');
+  return `
+  <section class="day">
+    <div class="day-col">
+      <div class="day-big">${big}</div>
+      ${sub ? `<div class="day-sub">${sub}</div>` : ''}
+      <div class="day-n">${n} ${word}</div>
+    </div>
+    <div class="day-items">${items.map(story).join('')}</div>
+  </section>`;
 }
 
 export function renderFeed(inbox, settings) {
   const items = inbox.items || [];
   const unread = items.filter(i => !i.read).length;
   const cadence = settings.cadence_hours ?? 4;
-  const lastRun = inbox.last_run ? escapeHtml(inbox.last_run) : '—';
+  const curator = settings.curator || '@you';
+  const todayKey = new Date().toISOString().slice(0, 10);
+
+  // группировка по дню, дни по убыванию
+  const groups = new Map();
+  for (const it of items) {
+    const k = dayKey(it);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(it);
+  }
+  const dayKeys = [...groups.keys()].sort().reverse();
+  const updated = dayKeys.length && dayKeys[0] !== 'unknown'
+    ? fmtDate(dayKeys[0], todayKey).big : '—';
+
+  const tabs = ['<button class="tab active" data-cat="all">Все</button>']
+    .concat(TAB_ORDER.map(c => `<button class="tab" data-cat="${c}">${CAT[c][0]}</button>`)).join('');
   const cadenceOpts = [1, 2, 4, 6, 8, 12, 24]
     .map(h => `<option value="${h}" ${h === cadence ? 'selected' : ''}>${h} ч</option>`).join('');
+
+  const body = items.length
+    ? dayKeys.map(k => dayGroup(k, groups.get(k), todayKey)).join('')
+    : '<div class="empty">Пока пусто. Нажми «SCAN» или дождись прогона.</div>';
 
   return `<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>X News Feed${unread ? ` (${unread})` : ''}</title>
+<title>AI News${unread ? ` (${unread})` : ''}</title>
 <style>
-:root{--bg:#f5f6f8;--card:#fff;--fg:#15181d;--muted:#5b6472;--line:#e4e7ec;--accent:#2e7dc7;--tr-bg:#eef4fb}
-@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#171b22;--fg:#e6e9ef;--muted:#9aa4b2;--line:#262c36;--accent:#4b9be6;--tr-bg:#12202f}}
+:root{--bg:#f7f4ec;--panel:#fbf9f3;--fg:#1c1a17;--muted:#6f6a60;--line:#ddd6c6;--green:#1a6b4a;--red:#b5432e;--serif:Georgia,'Times New Roman',serif;--sans:-apple-system,Segoe UI,Roboto,sans-serif}
 *{box-sizing:border-box}
-body{margin:0;font:16px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
-header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:14px 20px}
-.bar{max-width:820px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-.bar h1{font-size:18px;margin:0;font-weight:700}
-.count{background:var(--accent);color:#fff;border-radius:999px;padding:1px 9px;font-size:13px;font-weight:600}
-.bar .sp{flex:1}
-.bar label{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
-select,.tbtn{font:inherit;font-size:13px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:5px 9px;cursor:pointer}
-.tbtn:hover{border-color:var(--accent)}
-.sub{max-width:820px;margin:4px auto 0;font-size:12px;color:var(--muted)}
-main{max-width:820px;margin:0 auto;padding:18px 20px 60px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:0 0 14px}
-.card.read{opacity:.55}
-.meta{display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
-.chip{font-size:11px;font-weight:700;color:#fff;background:var(--c);border-radius:6px;padding:2px 7px;text-transform:uppercase;letter-spacing:.3px}
-.src{font-size:12px;color:var(--muted)}
-.badge-read{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
-.card h2{font-size:17px;margin:2px 0 6px;line-height:1.35}
-.card h2 a{color:var(--fg);text-decoration:none}
-.card h2 a:hover{color:var(--accent);text-decoration:underline}
-.sum{margin:0 0 10px;color:var(--fg)}
-.tr{background:var(--tr-bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:15px}
-.tr-h{font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px}
-.actions{display:flex;gap:8px;flex-wrap:wrap}
-.btn{font:inherit;font-size:13px;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer;text-decoration:none}
-.btn:hover{border-color:var(--accent);color:var(--accent)}
-.btn[disabled]{opacity:.5;cursor:default}
-.empty{text-align:center;color:var(--muted);padding:60px 20px}
-.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 16px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.2);opacity:0;transition:.2s;pointer-events:none}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:16px;line-height:1.5}
+.wrap{max-width:1040px;margin:0 auto;padding:22px 26px 80px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.tagline{font-size:15px;color:var(--fg)}
+.stats{display:flex;gap:22px;font-size:12px;letter-spacing:.12em;color:var(--muted);font-weight:600}
+.stats b{color:var(--fg)}
+.updated{margin:14px 0 0;font-size:14px;color:var(--muted)}
+.updated b{color:var(--fg)}
+hr{border:0;border-top:1.5px solid var(--fg);margin:14px 0 18px}
+.tabsbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.tab{font:inherit;font-size:14px;font-weight:600;color:var(--muted);background:none;border:none;border-radius:999px;padding:8px 14px;cursor:pointer}
+.tab:hover{color:var(--fg)}
+.tab.active{background:#1c1a17;color:#fff}
+.tabsbar .sp{flex:1}
+.search{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:7px 14px;background:var(--panel);min-width:170px}
+.search input{border:none;background:none;outline:none;font:inherit;font-size:14px;color:var(--fg);width:100%}
+.ctrl{font:inherit;font-size:13px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px 12px;cursor:pointer}
+.ctrl:hover{border-color:var(--fg);color:var(--fg)}
+select.ctrl{padding:7px 8px}
+.meta-row{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin:12px 0 6px}
+.meta-row b{color:var(--fg)}
+.day{display:grid;grid-template-columns:170px 1fr;gap:10px;border-top:1px solid var(--line);padding:26px 0 6px}
+.day-col{padding-right:14px}
+.day-big{font-family:var(--serif);font-size:22px;line-height:1.15;font-weight:700}
+.day-sub{color:var(--red);font-size:12px;font-weight:700;letter-spacing:.08em;margin-top:6px}
+.day-n{color:var(--muted);font-size:13px;margin-top:10px}
+.day-items{min-width:0}
+.story{padding:0 0 30px;max-width:660px}
+.story+.story{border-top:1px solid var(--line);padding-top:26px}
+.story.read{opacity:.5}
+.s-top{display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.1em;font-weight:700;margin-bottom:10px}
+.cat{color:var(--c);text-transform:uppercase}
+.dot{color:var(--line)}
+.handle{color:var(--fg);letter-spacing:0;font-weight:600}
+.openx{margin-left:auto;color:var(--muted);text-decoration:none;letter-spacing:.06em}
+.openx:hover{color:var(--fg)}
+.s-title{font-family:var(--serif);font-weight:700;font-size:29px;line-height:1.15;margin:0 0 12px}
+.s-title a{color:var(--fg);text-decoration:none}
+.s-title a:hover{text-decoration:underline}
+.s-why{font-family:var(--serif);font-size:19px;line-height:1.5;margin:0 0 14px}
+.s-why b{font-weight:700}
+.kicker{font-size:11px;font-weight:700;color:var(--green);text-transform:uppercase;letter-spacing:.1em;margin-bottom:5px}
+.tr{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 13px;margin:0 0 14px;font-size:16px}
+.s-media{margin:0 0 14px}
+.quote{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.quote-h{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.avatar{width:34px;height:34px;border-radius:50%;background:#d9d2c2;display:flex;align-items:center;justify-content:center;font-weight:700;color:#7a7264}
+.quote-h .n{font-weight:700}
+.quote-h .x{margin-left:auto;font-weight:700;font-size:18px}
+.quote p{margin:0;white-space:pre-wrap;font-size:16px;line-height:1.5}
+.link-btn{font:inherit;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--green);background:none;border:none;border-bottom:1.5px solid var(--green);padding:0 0 2px;margin-right:20px;cursor:pointer}
+.link-btn:hover{color:var(--fg);border-color:var(--fg)}
+.s-actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.empty{padding:60px 0;color:var(--muted);text-align:center}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--fg);color:#fff;border-radius:8px;padding:10px 16px;font-size:14px;opacity:0;transition:.2s;pointer-events:none}
 .toast.on{opacity:1}
+@media(max-width:680px){.day{grid-template-columns:1fr}.s-title{font-size:24px}}
 </style>
 </head>
 <body>
-<header>
-  <div class="bar">
-    <h1>X News Feed ${unread ? `<span class="count" id="cnt">${unread}</span>` : '<span class="count" id="cnt" style="display:none">0</span>'}</h1>
-    <span class="sp"></span>
-    <label>каждые
-      <select id="cadence">${cadenceOpts}</select>
-    </label>
-    <button class="tbtn" id="filter" data-mode="unread">Показать все</button>
-    <button class="tbtn" id="readall">Прочитать всё</button>
-    <button class="tbtn" id="refresh">⟳ Обновить</button>
+<div class="wrap">
+  <div class="top">
+    <div class="tagline">Пассивный мониторинг high-signal AI-новостей из X.</div>
+    <div class="stats"><span><b>${items.length}</b> STORIES</span><span><b>${dayKeys.filter(k=>k!=='unknown').length}</b> DAYS</span><button class="ctrl" id="scan" style="letter-spacing:.12em">SCAN</button></div>
   </div>
-  <div class="sub" id="sub">Последний прогон: ${lastRun}</div>
-</header>
-<main id="list">
-  ${items.length ? items.map(card).join('') : '<div class="empty">Пока пусто. Нажми «⟳ Обновить» или дождись прогона.</div>'}
-</main>
+  <div class="updated">Обновлено <b>${updated}</b> · Куратор ${escapeHtml(curator)}${unread ? ` · <b>${unread}</b> непрочитано` : ''}</div>
+  <hr>
+  <div class="tabsbar">
+    ${tabs}
+    <span class="sp"></span>
+    <span class="search"><span>🔎</span><input id="q" placeholder="Поиск новостей" autocomplete="off"></span>
+    <label class="ctrl">каждые&nbsp;<select class="ctrl" id="cadence" style="border:none;background:none;padding:0">${cadenceOpts}</select></label>
+    <button class="ctrl" id="unreadf" data-on="0">Непрочитанные</button>
+    <button class="ctrl" id="readall">Прочитать всё</button>
+  </div>
+  <div class="meta-row"><span>Показано <b id="shown">${items.length}</b> из ${items.length}</span><span>Сначала новые · RU-саммари, проф-перевод по клику</span></div>
+  <div id="feed">${body}</div>
+</div>
 <div class="toast" id="toast"></div>
 <script>
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2600);}
-async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});const j=await r.json().catch(()=>({}));if(!r.ok||j.error)throw new Error(j.error||('HTTP '+r.status));return j;}
+async function api(p,b){const r=await fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});const j=await r.json().catch(()=>({}));if(!r.ok||j.error)throw new Error(j.error||('HTTP '+r.status));return j;}
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+let twLoading=null;
+function loadTwitter(){if(window.twttr&&window.twttr.widgets)return Promise.resolve();if(twLoading)return twLoading;twLoading=new Promise(res=>{const s=document.createElement('script');s.src='https://platform.twitter.com/widgets.js';s.charset='utf-8';s.onload=()=>res();document.head.appendChild(s);});return twLoading;}
 
-// пометить прочитанным / вернуть
-$$('.card').forEach(cardEl=>{
-  const id=cardEl.dataset.id;
-  cardEl.querySelector('[data-act=read]').onclick=async e=>{
-    const b=e.target;b.disabled=true;
-    try{const j=await api('/api/read',{id});cardEl.classList.toggle('read',j.read);b.textContent=j.read?'↺ В непрочитанное':'✓ Прочитано';updateCount(j.unread);applyFilter();}
-    catch(err){toast('Ошибка: '+err.message);}finally{b.disabled=false;}
+$$('.story').forEach(st=>{
+  const id=st.dataset.id;
+  const rb=st.querySelector('[data-act=read]');
+  if(rb)rb.onclick=async e=>{const b=e.target;b.disabled=true;try{const j=await api('/api/read',{id});st.classList.toggle('read',j.read);b.textContent=j.read?'↺ В непрочитанное':'✓ Прочитано';setUnread(j.unread);applyFilter();}catch(err){toast('Ошибка: '+err.message);}finally{b.disabled=false;}};
+  const tb=st.querySelector('[data-act=tweet]');
+  if(tb)tb.onclick=async()=>{
+    const box=st.querySelector('[data-media]');
+    if(!box.hidden){box.hidden=true;tb.innerHTML='SHOW TWEET &amp; MEDIA';return;}
+    box.hidden=false;tb.innerHTML='HIDE TWEET &amp; MEDIA';
+    if(box.dataset.done)return;box.dataset.done='1';
+    const tw=st.dataset.tweet;
+    if(tw){box.innerHTML='<blockquote class="twitter-tweet"><a href="'+tw+'"></a></blockquote>';await loadTwitter();try{window.twttr.widgets.load(box);}catch(e){}}
+    else{const src=st.dataset.src||'';const h=(st.querySelector('.handle')||{}).textContent||'';box.innerHTML='<div class="quote"><div class="quote-h"><span class="avatar">'+(h.replace('@','')[0]||'X').toUpperCase()+'</span><span class="n">'+esc(h||'источник')+'</span><span class="x">𝕏</span></div><p>'+esc(src).replace(/\\n/g,'<br>')+'</p></div>';}
   };
-  cardEl.querySelector('[data-act=translate]').onclick=async e=>{
-    const b=e.target;
-    let box=cardEl.querySelector('[data-tr]');
-    if(box){box.style.display=box.style.display==='none'?'':'none';return;}
-    b.disabled=true;const old=b.textContent;b.textContent='Перевожу…';
-    try{const j=await api('/api/translate',{id});
-      box=document.createElement('div');box.className='tr';box.dataset.tr='';
-      box.innerHTML='<div class="tr-h">Проф-перевод</div>'+j.translation.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\\n/g,'<br>');
-      cardEl.querySelector('.sum').after(box);b.textContent='🌐 Скрыть перевод';
-    }catch(err){toast('Перевод не удался: '+err.message);b.textContent=old;}
-    finally{b.disabled=false;}
-  };
+  const trb=st.querySelector('[data-act=translate]');
+  if(trb)trb.onclick=async e=>{const b=e.target;let box=st.querySelector('[data-tr]');if(box){box.style.display=box.style.display==='none'?'':'none';return;}b.disabled=true;const old=b.textContent;b.textContent='Перевожу…';try{const j=await api('/api/translate',{id});box=document.createElement('div');box.className='tr';box.dataset.tr='';box.innerHTML='<div class="kicker">Проф-перевод</div>'+esc(j.translation).replace(/\\n/g,'<br>');st.querySelector('.s-why').after(box);b.textContent='🌐 Скрыть перевод';}catch(err){toast('Перевод не удался: '+err.message);b.textContent=old;}finally{b.disabled=false;}};
 });
-function updateCount(n){const c=$('#cnt');c.textContent=n;c.style.display=n>0?'':'none';document.title='X News Feed'+(n>0?' ('+n+')':'');}
-// фильтр непрочитанное/все
-let mode='unread';
-function applyFilter(){$$('.card').forEach(c=>{c.style.display=(mode==='unread'&&c.classList.contains('read'))?'none':'';});}
-$('#filter').onclick=e=>{mode=mode==='unread'?'all':'unread';e.target.textContent=mode==='unread'?'Показать все':'Только непрочитанное';applyFilter();};
-applyFilter();
-// прочитать всё
-$('#readall').onclick=async e=>{e.target.disabled=true;try{const j=await api('/api/read-all');$$('.card').forEach(c=>{c.classList.add('read');const b=c.querySelector('[data-act=read]');if(b)b.textContent='↺ В непрочитанное';});updateCount(j.unread);applyFilter();}catch(err){toast('Ошибка: '+err.message);}finally{e.target.disabled=false;}};
-// частота
+
+let cat='all',unreadOnly=false,q='';
+function applyFilter(){
+  let shown=0;
+  $$('.story').forEach(st=>{
+    const okCat=cat==='all'||st.dataset.cat===cat;
+    const okUnread=!unreadOnly||!st.classList.contains('read');
+    const okQ=!q||st.textContent.toLowerCase().includes(q);
+    const vis=okCat&&okUnread&&okQ;st.style.display=vis?'':'none';if(vis)shown++;
+  });
+  $$('.day').forEach(d=>{d.style.display=[...d.querySelectorAll('.story')].some(s=>s.style.display!=='none')?'':'none';});
+  const el=$('#shown');if(el)el.textContent=shown;
+}
+$$('.tab').forEach(t=>t.onclick=()=>{$$('.tab').forEach(x=>x.classList.remove('active'));t.classList.add('active');cat=t.dataset.cat;applyFilter();});
+$('#q').oninput=e=>{q=e.target.value.toLowerCase().trim();applyFilter();};
+$('#unreadf').onclick=e=>{unreadOnly=!unreadOnly;e.target.classList.toggle('on');e.target.style.borderColor=unreadOnly?'var(--fg)':'';e.target.style.color=unreadOnly?'var(--fg)':'';applyFilter();};
+function setUnread(n){const b=$('#updb');}
+$('#readall').onclick=async e=>{e.target.disabled=true;try{await api('/api/read-all');$$('.story').forEach(s=>{s.classList.add('read');const b=s.querySelector('[data-act=read]');if(b)b.textContent='↺ В непрочитанное';});applyFilter();toast('Всё прочитано');}catch(err){toast('Ошибка: '+err.message);}finally{e.target.disabled=false;}};
 $('#cadence').onchange=async e=>{try{await api('/api/cadence',{hours:Number(e.target.value)});toast('Частота: каждые '+e.target.value+' ч');}catch(err){toast('Ошибка: '+err.message);}};
-// обновить сейчас
-$('#refresh').onclick=async e=>{e.target.disabled=true;e.target.textContent='Обновляю…';try{const j=await api('/api/run');toast('Готово: +'+j.added+' новых');setTimeout(()=>location.reload(),700);}catch(err){toast('Ошибка: '+err.message);e.target.disabled=false;e.target.textContent='⟳ Обновить';}};
+$('#scan').onclick=async e=>{e.target.disabled=true;e.target.textContent='SCAN…';try{const j=await api('/api/run');toast('Готово: +'+j.added+' новых');setTimeout(()=>location.reload(),700);}catch(err){toast('Ошибка: '+err.message);e.target.disabled=false;e.target.textContent='SCAN';}};
 </script>
 </body>
 </html>`;

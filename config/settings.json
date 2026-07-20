@@ -3,5 +3,6 @@
   "lookback_hours": 24,
   "max_items": 15,
   "topic": "AI, ИИ-агенты, LLM-тулинг (модели, релизы, статьи, репозитории, бенчмарки)",
-  "grok_model": "grok-4.5"
+  "grok_model": "grok-4.5",
+  "curator": "@you"
 }

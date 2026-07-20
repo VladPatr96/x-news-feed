@@ -16,3 +16,6 @@ Thumbs.db
 .vscode/
 .idea/
 config/runtime.json
+
+# локальный конфиг Claude Code (не в публичный репо)
+.claude/

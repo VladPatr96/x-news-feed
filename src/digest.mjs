@@ -7,6 +7,8 @@ import {
   normUrl, idFrom,
 } from './lib.mjs';
 
+const CATEGORIES = ['coding-agents', 'frameworks', 'agent-research', 'papers', 'models', 'meta'];
+
 const ITEM_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -17,13 +19,15 @@ const ITEM_SCHEMA = {
         type: 'object',
         additionalProperties: false,
         properties: {
-          title_ru: { type: 'string', description: 'Короткий заголовок на русском' },
-          summary_ru: { type: 'string', description: '1-2 фразы на русском: суть и почему важно' },
-          source_text: { type: 'string', description: 'Оригинальный текст поста/аннотации как есть (для проф-перевода по клику)' },
-          url: { type: 'string', description: 'Рабочая ссылка на исходник (пост в X или статья)' },
+          title_ru: { type: 'string', description: 'Короткий заголовок-хедлайн на русском' },
+          summary_ru: { type: 'string', description: 'Почему это важно — 1-2 фразы на русском' },
+          source_text: { type: 'string', description: 'Оригинальный текст поста/аннотации как есть (для проф-перевода и показа твита)' },
+          url: { type: 'string', description: 'Рабочая прямая ссылка на первоисточник (пост в X или статья)' },
+          handle: { type: 'string', description: 'X-аккаунт автора в формате @name, если это пост из X' },
           source: { type: 'string', description: 'Аккаунт или тема, откуда взято' },
-          author: { type: 'string' },
-          category: { type: 'string', description: 'Одна из: model, paper, tool, agent, release, other' },
+          author: { type: 'string', description: 'Имя автора' },
+          published: { type: 'string', description: 'Дата публикации в формате YYYY-MM-DD (по возможности точная)' },
+          category: { type: 'string', description: 'Одна из: coding-agents, frameworks, agent-research, papers, models, meta' },
         },
         required: ['title_ru', 'summary_ru', 'url'],
       },
@@ -44,15 +48,22 @@ function buildPrompt(sources, settings) {
     ``,
     `Верни до ${settings.max_items} самых значимых, НЕдублирующихся новостей.`,
     `Для КАЖДОЙ новости:`,
-    `- title_ru: короткий заголовок на русском;`,
-    `- summary_ru: 1-2 фразы на русском — суть и почему это важно;`,
-    `- source_text: оригинальный (обычно английский) текст поста или аннотации статьи, дословно, чтобы его можно было потом профессионально перевести;`,
-    `- url: РАБОЧАЯ прямая ссылка на первоисточник (пост в X или статья), не поисковая выдача;`,
-    `- source: аккаунт (@…) или тема, откуда взято;`,
-    `- author, category (model|paper|tool|agent|release|other).`,
+    `- title_ru: короткий газетный заголовок на русском;`,
+    `- summary_ru: «почему это важно» — 1-2 фразы на русском;`,
+    `- source_text: оригинальный (обычно английский) текст поста или аннотации статьи, дословно;`,
+    `- url: РАБОЧАЯ прямая ссылка на первоисточник (пост в X вида x.com/user/status/... или статья), не поисковая выдача;`,
+    `- handle: X-аккаунт автора в формате @name (если новость — пост из X);`,
+    `- source, author;`,
+    `- published: дата публикации YYYY-MM-DD;`,
+    `- category: ровно одна из [${CATEGORIES.join(', ')}].`,
     ``,
     `Не выдумывай ссылки. Если реальной новости за окно нет — верни меньше items или пустой список. Только JSON по схеме.`,
   ].join('\n');
+}
+
+function normCategory(c) {
+  const v = String(c || '').toLowerCase().trim().replace(/\s+/g, '-');
+  return CATEGORIES.includes(v) ? v : 'other';
 }
 
 export async function runDigest({ mock = null, log = console.log } = {}) {
@@ -81,6 +92,7 @@ export async function runDigest({ mock = null, log = console.log } = {}) {
 
   let added = 0;
   const stamp = new Date().toISOString();
+  const today = stamp.slice(0, 10);
   for (const it of items) {
     const key = normUrl(it.url);
     if (!key || seenSet.has(key)) continue;
@@ -88,15 +100,18 @@ export async function runDigest({ mock = null, log = console.log } = {}) {
     const id = idFrom(key);
     if (knownIds.has(id)) continue;
     knownIds.add(id);
+    const pub = /^\d{4}-\d{2}-\d{2}/.test(it.published || '') ? it.published.slice(0, 10) : today;
     inbox.items.unshift({
       id,
       title_ru: it.title_ru || '(без заголовка)',
       summary_ru: it.summary_ru || '',
       source_text: it.source_text || '',
       url: it.url,
+      handle: it.handle || '',
       source: it.source || '',
       author: it.author || '',
-      category: (it.category || 'other').toLowerCase(),
+      published: pub,
+      category: normCategory(it.category),
       read: false,
       translation: null,
       added_stamp: stamp,
