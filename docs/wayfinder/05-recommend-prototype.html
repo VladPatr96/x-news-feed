@@ -1,0 +1,293 @@
+<!doctype html>
+<!--
+  THROWAWAY PROTOTYPE — тикет #5 «Блок «Рекомендуем»: вид и поведение в ленте».
+  Вопрос: как выглядит и ведёт себя секция «Рекомендуем» в feed.html.
+  Три структурно-разных варианта, переключаются ?variant=A|B|C и нижним баром.
+  Данные — реальные items инбокса (для плотности) + мок-кандидаты рекомендаций.
+  НЕ прод: без API, без persistence, кнопки только меняют DOM + toast. Удалить после решения.
+-->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Прототип: Рекомендуем</title>
+<style>
+/* ==== CSS ленты (копия из src/render.mjs, чтобы плотность была честной) ==== */
+:root{--bg:#f7f4ec;--panel:#fbf9f3;--fg:#1c1a17;--muted:#6f6a60;--line:#ddd6c6;--green:#1a6b4a;--red:#b5432e;--serif:Georgia,'Times New Roman',serif;--sans:-apple-system,Segoe UI,Roboto,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:16px;line-height:1.5}
+.wrap{max-width:1040px;margin:0 auto;padding:22px 26px 110px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.tagline{font-size:15px;color:var(--fg)}
+.stats{display:flex;gap:22px;font-size:12px;letter-spacing:.12em;color:var(--muted);font-weight:600}
+.stats b{color:var(--fg)}
+.updated{margin:14px 0 0;font-size:14px;color:var(--muted)}
+.updated b{color:var(--fg)}
+hr{border:0;border-top:1.5px solid var(--fg);margin:14px 0 18px}
+.tabsbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.tab{font:inherit;font-size:14px;font-weight:600;color:var(--muted);background:none;border:none;border-radius:999px;padding:8px 14px;cursor:pointer}
+.tab:hover{color:var(--fg)}
+.tab.active{background:#1c1a17;color:#fff}
+.tab.rec{color:var(--green)}
+.tab.rec.active{background:var(--green);color:#fff}
+.tabsbar .sp{flex:1}
+.search{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:7px 14px;background:var(--panel);min-width:170px}
+.search input{border:none;background:none;outline:none;font:inherit;font-size:14px;color:var(--fg);width:100%}
+.ctrl{font:inherit;font-size:13px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px 12px;cursor:pointer}
+.ctrl:hover{border-color:var(--fg);color:var(--fg)}
+.meta-row{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin:12px 0 6px}
+.meta-row b{color:var(--fg)}
+.day{display:grid;grid-template-columns:170px 1fr;gap:10px;border-top:1px solid var(--line);padding:26px 0 6px}
+.day-col{padding-right:14px}
+.day-big{font-family:var(--serif);font-size:22px;line-height:1.15;font-weight:700}
+.day-sub{color:var(--red);font-size:12px;font-weight:700;letter-spacing:.08em;margin-top:6px}
+.day-n{color:var(--muted);font-size:13px;margin-top:10px}
+.day-items{min-width:0}
+.story{padding:0 0 30px;max-width:660px}
+.story+.story{border-top:1px solid var(--line);padding-top:26px}
+.story.read{opacity:.5}
+.s-top{display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.1em;font-weight:700;margin-bottom:10px}
+.cat{color:var(--c);text-transform:uppercase}
+.dot{color:var(--line)}
+.handle{color:var(--fg);letter-spacing:0;font-weight:600}
+.openx{margin-left:auto;color:var(--muted);text-decoration:none;letter-spacing:.06em}
+.openx:hover{color:var(--fg)}
+.s-title{font-family:var(--serif);font-weight:700;font-size:29px;line-height:1.15;margin:0 0 12px}
+.s-title a{color:var(--fg);text-decoration:none}
+.s-title a:hover{text-decoration:underline}
+.s-why{font-family:var(--serif);font-size:19px;line-height:1.5;margin:0 0 14px}
+.s-why b{font-weight:700}
+.link-btn{font:inherit;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--green);background:none;border:none;border-bottom:1.5px solid var(--green);padding:0 0 2px;margin-right:20px;cursor:pointer}
+.link-btn:hover{color:var(--fg);border-color:var(--fg)}
+.link-btn.mute{color:var(--muted);border-color:var(--line)}
+.link-btn.mute:hover{color:var(--red);border-color:var(--red)}
+.s-actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.toast{position:fixed;bottom:74px;left:50%;transform:translateX(-50%);background:var(--fg);color:#fff;border-radius:8px;padding:10px 16px;font-size:14px;opacity:0;transition:.2s;pointer-events:none;z-index:50}
+.toast.on{opacity:1}
+@media(max-width:680px){.day{grid-template-columns:1fr}.s-title{font-size:24px}}
+
+/* ==== Общее для рекомендаций: «почему тебе» и бейдж темы ==== */
+.rec-why{font-size:13px;color:var(--green);font-weight:600;display:flex;align-items:flex-start;gap:6px;margin:0 0 10px}
+.rec-why .spark{flex:none}
+.theme-badge{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--green);border:1px solid var(--green);border-radius:999px;padding:2px 9px}
+.rec-flag{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--green)}
+
+/* ==== ВАРИАНТ A: отдельный таб — сетка карточек ==== */
+.rec-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding-top:8px}
+.rec-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column}
+.rec-card.read{opacity:.5}
+.rec-card .rc-top{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.06em;margin-bottom:10px}
+.rec-card .rc-title{font-family:var(--serif);font-weight:700;font-size:21px;line-height:1.2;margin:0 0 8px}
+.rec-card .rc-title a{color:var(--fg);text-decoration:none}
+.rec-card .rc-sum{font-size:14px;color:var(--fg);margin:0 0 12px}
+.rec-card .rc-actions{margin-top:auto;display:flex;flex-wrap:wrap;gap:4px}
+.rec-intro{font-size:14px;color:var(--muted);margin:2px 0 16px}
+@media(max-width:680px){.rec-grid{grid-template-columns:1fr}}
+
+/* ==== ВАРИАНТ B: полоса-хайлайт над днями ==== */
+.rec-band{border:1px solid var(--green);border-radius:16px;background:linear-gradient(180deg,#f0f6f2,#fbf9f3);padding:16px 18px 18px;margin:0 0 6px}
+.rec-band-h{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+.rec-band-h .t{font-family:var(--serif);font-size:20px;font-weight:700}
+.rec-band-h .s{font-size:13px;color:var(--muted)}
+.rec-band-h .more{margin-left:auto;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--green);background:none;border:none;cursor:pointer}
+.rec-rail{display:flex;gap:14px;overflow-x:auto;padding-bottom:4px}
+.rec-chip{flex:0 0 300px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 15px;display:flex;flex-direction:column}
+.rec-chip.read{opacity:.5}
+.rec-chip .ch-top{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;letter-spacing:.06em;margin-bottom:8px}
+.rec-chip .ch-title{font-family:var(--serif);font-weight:700;font-size:18px;line-height:1.2;margin:0 0 8px}
+.rec-chip .ch-title a{color:var(--fg);text-decoration:none}
+.rec-chip .ch-actions{margin-top:auto;display:flex;gap:4px;flex-wrap:wrap}
+
+/* ==== ВАРИАНТ C: хвостовой блок как «день», вплетён в ленту ==== */
+.rec-day{border-top:2px solid var(--green)}
+.rec-day .day-big{color:var(--green)}
+.story.rec-story .s-title a{color:var(--fg)}
+.rec-corner{margin-left:auto;color:var(--green);font-weight:700;letter-spacing:.08em}
+
+/* ==== нижний бар переключателя (не часть дизайна) ==== */
+.switcher{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:100;display:flex;align-items:center;gap:10px;background:#111;color:#fff;border-radius:999px;padding:8px 10px;box-shadow:0 6px 24px rgba(0,0,0,.35);font-family:var(--sans)}
+.switcher button{background:#333;color:#fff;border:none;border-radius:999px;width:32px;height:32px;font-size:18px;cursor:pointer}
+.switcher button:hover{background:#555}
+.switcher .lbl{font-size:13px;font-weight:600;min-width:230px;text-align:center}
+.switcher .lbl b{color:#6ee7b7}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="tagline">Пассивный мониторинг high-signal AI-новостей из X.</div>
+    <div class="stats"><span><b>18</b> STORIES</span><span><b>2</b> DAYS</span><button class="ctrl" style="letter-spacing:.12em">SCAN</button></div>
+  </div>
+  <div class="updated">Обновлено <b>20 июля 2026</b> · Куратор @you · <b>16</b> непрочитано</div>
+  <hr>
+  <div class="tabsbar">
+    <button class="tab active" data-cat="all">Все</button>
+    <button class="tab" data-cat="coding-agents">Coding Agents</button>
+    <button class="tab" data-cat="frameworks">Frameworks</button>
+    <button class="tab" data-cat="models">Models</button>
+    <button class="tab" data-cat="meta">Meta</button>
+    <button class="tab rec" id="rectab" data-cat="__rec" hidden>✦ Рекомендуем</button>
+    <span class="sp"></span>
+    <span class="search"><span>🔎</span><input placeholder="Поиск новостей"></span>
+    <button class="ctrl">Непрочитанные</button>
+    <button class="ctrl">Прочитать всё</button>
+  </div>
+  <div class="meta-row"><span>Показано <b id="shown">18</b> из 18</span><span>Сначала новые · RU-саммари</span></div>
+
+  <!-- слот полосы-хайлайта (вариант B) -->
+  <div id="recBand"></div>
+
+  <div id="feed"></div>
+
+  <!-- слот хвостового блока (вариант C) / сетки таба (вариант A) -->
+  <div id="recTail"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="switcher">
+  <button id="prev" title="←">‹</button>
+  <div class="lbl" id="swlbl"></div>
+  <button id="next" title="→">›</button>
+</div>
+
+<script>
+// ---- реальные items инбокса (усечённо, для плотности ленты) ----
+const INBOX = [
+  {id:'133sjqf',cat:'coding-agents',handle:'@fordgt1111',title:'Codex: machine-checked Lean-доказательства conjectures',why:'Пользователь с OpenAI Codex формализовал conjectures 141–143 в Lean 4 и отправил PR в Google DeepMind Formal Conjectures.',url:'#',read:false},
+  {id:'295ysc',cat:'agent-research',handle:'@heylemon_ai',title:'Бенчмарк productivity-агентов: 36 real tasks',why:'Lemon сравнил 4 агента на 12 personas. На сложных workflow решает harness, не «просто model».',url:'#',read:false},
+  {id:'1v18ilc',cat:'frameworks',handle:'@aaliya_va',title:'RESOURCE2SKILL: skills агентов из туториалов',why:'Microsoft-affiliated paper: distills video/repo/articles в hierarchical Skill Wiki. +11.9 pp на 7 domains.',url:'#',read:true},
+  {id:'1n6iet6',cat:'meta',handle:'@_catwu',title:'Официальный changelog Claude Code 2.1.215',why:'Skills проверки кода больше не auto-fire. UX-hardening вокруг subagents и review.',url:'#',read:false},
+  {id:'1il1rll',cat:'models',handle:'@Alibaba_Qwen',title:'Alibaba: Qwen3.8 Max Preview, 2.4T, open weights soon',why:'Официальный анонс Qwen: 2.4T-модель, preview уже в Token Plan/Qoder.',url:'#',read:false},
+  {id:'153lawj',cat:'meta',handle:'@ylecun',title:'Yann LeCun: open-source — не «дампинг»',why:'Turing Award laureate бьёт по анти-open нарративу. Горячая meta-дискуссия про open weights.',url:'#',read:false},
+];
+
+// ---- мок-кандидаты рекомендаций (форма из #3: matched_theme + reason_ru; авторы ВНЕ sources) ----
+const RECS = [
+  {id:'r1',cat:'agent-research',handle:'@lateinteraction',theme:'RAG / retrieval',title:'DSPy 3.0: компиляция агентных пайплайнов под метрику',why:'Ты часто читаешь про harness и оценку агентов — это про автоматическую оптимизацию таких пайплайнов.',url:'#',read:false},
+  {id:'r2',cat:'papers',handle:'@_akhaliq',theme:'reasoning',title:'Sleep-time compute: модель «думает» между запросами',why:'Пересекается с твоим интересом к test-time reasoning, но от автора, которого у тебя нет.',url:'#',read:false},
+  {id:'r3',cat:'coding-agents',handle:'@cognition_labs',theme:'coding agents',title:'Devin 3: планировщик задач с проверяемыми под-целями',why:'Твоя топ-тема — coding agents; этот аккаунт не в твоих источниках.',url:'#',read:false},
+  {id:'r4',cat:'models',handle:'@reach_vb',theme:'open weights',title:'Разбор лицензий open-weight релизов за квартал',why:'Ты читал ветку LeCun про open-source — здесь практический срез по лицензиям.',url:'#',read:false},
+  {id:'r5',cat:'frameworks',handle:'@hwchase17',theme:'agent frameworks',title:'LangGraph: durable-execution для длинных агентных сессий',why:'Смежно с твоим интересом к harness агентов; автора нет в подписках.',url:'#',read:false},
+];
+
+const CATLABEL={'coding-agents':'CODING AGENTS','agent-research':'AGENT RESEARCH','frameworks':'FRAMEWORKS','models':'MODELS','meta':'META','papers':'PAPERS'};
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2200);}
+
+// ---- рендер обычной ленты (два дня) ----
+function storyHTML(it){
+  return `<article class="story ${it.read?'read':''}" data-id="${it.id}" data-cat="${it.cat}">
+    <div class="s-top"><span class="cat" style="--c:var(--green)">${CATLABEL[it.cat]||'OTHER'}</span><span class="dot">•</span><span class="handle">${it.handle}</span><a class="openx" href="#">OPEN ON X ↗</a></div>
+    <h2 class="s-title"><a href="#">${it.title}</a></h2>
+    <p class="s-why"><b>Почему важно:</b> ${it.why}</p>
+    <div class="s-actions"><button class="link-btn">SHOW TWEET &amp; MEDIA</button><button class="link-btn">🌐 Проф-перевод</button><button class="link-btn">${it.read?'↺ В непрочитанное':'✓ Прочитано'}</button></div>
+  </article>`;
+}
+function renderFeed(){
+  const d1=INBOX.slice(0,4), d2=INBOX.slice(4);
+  $('#feed').innerHTML=`
+  <section class="day"><div class="day-col"><div class="day-big">20 июля 2026</div><div class="day-sub">ПОНЕДЕЛЬНИК · СЕГОДНЯ</div><div class="day-n">12 новостей</div></div><div class="day-items">${d1.map(storyHTML).join('')}</div></section>
+  <section class="day"><div class="day-col"><div class="day-big">19 июля 2026</div><div class="day-sub">ВОСКРЕСЕНЬЕ</div><div class="day-n">6 новостей</div></div><div class="day-items">${d2.map(storyHTML).join('')}</div></section>`;
+}
+
+// ---- общие обработчики карточек рекомендаций ----
+function wireRec(root){
+  root.querySelectorAll('[data-rec]').forEach(card=>{
+    const id=card.dataset.rec;
+    const openb=card.querySelector('[data-a=open]');
+    if(openb)openb.onclick=()=>{card.classList.add('read');toast('Открыто · помечено прочитанным (bucket recommendations, инбокс не трогаем)');};
+    const hide=card.querySelector('[data-a=hide]');
+    if(hide)hide.onclick=()=>{card.style.transition='.2s';card.style.opacity='0';setTimeout(()=>card.remove(),200);toast('«Не интересно» → скрыто и исключено из будущих подборок');};
+    const add=card.querySelector('[data-a=add]');
+    if(add)add.onclick=()=>{const h=card.dataset.handle;toast('Добавлено в источники: '+h+' → следующий SCAN тянет его в обычную ленту');add.textContent='✓ В источниках';add.classList.add('mute');add.disabled=true;};
+  });
+}
+
+// ================= ВАРИАНТ A: отдельный таб =================
+function buildA(){
+  $('#rectab').hidden=false;
+  const cards=RECS.map(r=>`
+    <div class="rec-card ${r.read?'read':''}" data-rec="${r.id}" data-handle="${r.handle}">
+      <div class="rc-top"><span class="theme-badge">${r.theme}</span><span class="dot">•</span><span class="handle">${r.handle}</span></div>
+      <h3 class="rc-title"><a href="#" data-a="open">${r.title}</a></h3>
+      <p class="rec-why"><span class="spark">✦</span><span>${r.why}</span></p>
+      <div class="rc-actions">
+        <button class="link-btn" data-a="add">+ В источники</button>
+        <button class="link-btn" data-a="open">Открыть</button>
+        <button class="link-btn mute" data-a="hide">✕ Не интересно</button>
+      </div>
+    </div>`).join('');
+  const grid=`<p class="rec-intro">Новое <b>за пределами твоих источников</b> — подобрано по истории прочтений. Авторов нет в твоих подписках.</p><div class="rec-grid">${cards}</div>`;
+  $('#rectab').onclick=()=>{
+    $$('.tab').forEach(t=>t.classList.remove('active'));$('#rectab').classList.add('active');
+    $('#feed').style.display='none';$('#recBand').style.display='none';
+    $('#recTail').innerHTML=grid;$('#recTail').style.display='';wireRec($('#recTail'));
+    $('#shown').textContent=RECS.length;
+  };
+  $$('.tab:not(#rectab)').forEach(t=>t.addEventListener('click',()=>{
+    $('#rectab').classList.remove('active');$('#feed').style.display='';$('#recTail').innerHTML='';
+    $('#shown').textContent=INBOX.length;
+  }));
+}
+
+// ================= ВАРИАНТ B: полоса-хайлайт над днями =================
+function buildB(){
+  const chips=RECS.slice(0,4).map(r=>`
+    <div class="rec-chip ${r.read?'read':''}" data-rec="${r.id}" data-handle="${r.handle}">
+      <div class="ch-top"><span class="theme-badge">${r.theme}</span></div>
+      <h3 class="ch-title"><a href="#" data-a="open">${r.title}</a></h3>
+      <p class="rec-why"><span class="spark">✦</span><span>${r.why}</span></p>
+      <div class="ch-actions">
+        <button class="link-btn" data-a="add">+ В источники</button>
+        <button class="link-btn mute" data-a="hide">✕ Скрыть</button>
+      </div>
+      <div style="font-size:11px;color:var(--muted);margin-top:8px">${r.handle}</div>
+    </div>`).join('');
+  $('#recBand').innerHTML=`<div class="rec-band">
+    <div class="rec-band-h"><span class="t">✦ Рекомендуем</span><span class="s">новое вне твоих источников</span><button class="more">Показать все ${RECS.length} →</button></div>
+    <div class="rec-rail">${chips}</div></div>`;
+  wireRec($('#recBand'));
+}
+
+// ================= ВАРИАНТ C: хвостовой блок как «день» =================
+function buildC(){
+  const stories=RECS.map(r=>`
+    <article class="story rec-story ${r.read?'read':''}" data-rec="${r.id}" data-handle="${r.handle}">
+      <div class="s-top"><span class="rec-flag">✦ РЕКОМЕНДАЦИЯ</span><span class="dot">•</span><span class="handle">${r.handle}</span><span class="rec-corner">${r.theme}</span></div>
+      <h2 class="s-title"><a href="#" data-a="open">${r.title}</a></h2>
+      <p class="rec-why"><span class="spark">✦</span><span>Почему тебе: ${r.why}</span></p>
+      <div class="s-actions">
+        <button class="link-btn" data-a="add">+ Добавить ${r.handle} в источники</button>
+        <button class="link-btn" data-a="open">Открыть</button>
+        <button class="link-btn mute" data-a="hide">✕ Не интересно</button>
+      </div>
+    </article>`).join('');
+  $('#recTail').innerHTML=`<section class="day rec-day"><div class="day-col"><div class="day-big">✦ Рекомендуем</div><div class="day-n">${RECS.length} вне твоих источников</div></div><div class="day-items">${stories}</div></section>`;
+  wireRec($('#recTail'));
+}
+
+// ---- переключатель вариантов ----
+const VARIANTS={
+  A:{name:'Отдельный таб «Рекомендуем» (сетка карточек)',build:buildA},
+  B:{name:'Полоса-хайлайт над днями (карусель)',build:buildB},
+  C:{name:'Хвостовой блок в ленте (как «день»)',build:buildC},
+};
+const ORDER=['A','B','C'];
+function cur(){const v=(new URLSearchParams(location.search).get('variant')||'A').toUpperCase();return VARIANTS[v]?v:'A';}
+function render(){
+  // сброс слотов
+  $('#recBand').innerHTML='';$('#recBand').style.display='';
+  $('#recTail').innerHTML='';$('#recTail').style.display='';
+  $('#feed').style.display='';$('#rectab').hidden=true;$('#rectab').classList.remove('active');
+  $$('.tab:not(#rectab)').forEach(t=>t.classList.remove('active'));$('.tab[data-cat=all]').classList.add('active');
+  renderFeed();
+  const v=cur();VARIANTS[v].build();
+  $('#swlbl').innerHTML='Вариант <b>'+v+'</b> — '+VARIANTS[v].name;
+}
+function go(step){const v=cur();let i=(ORDER.indexOf(v)+step+ORDER.length)%ORDER.length;const u=new URL(location);u.searchParams.set('variant',ORDER[i]);history.replaceState({},'',u);render();}
+$('#prev').onclick=()=>go(-1);$('#next').onclick=()=>go(1);
+document.addEventListener('keydown',e=>{if(/^(INPUT|TEXTAREA)$/.test(e.target.tagName))return;if(e.key==='ArrowLeft')go(-1);if(e.key==='ArrowRight')go(1);});
+render();
+</script>
+</body>
+</html>
